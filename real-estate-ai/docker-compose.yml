@@ -1,0 +1,95 @@
+version: '3.8'
+
+services:
+  # PostgreSQL with pgvector for vector search
+  postgres:
+    image: ankane/pgvector:latest
+    environment:
+      POSTGRES_DB: realestate_ai
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: changeme
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d realestate_ai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching and job queues
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Document Automation Service
+  document-automation:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.document-automation
+    ports:
+      - "8001:8001"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://admin:changeme@postgres:5432/realestate_ai
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./data/documents:/app/data/documents
+      - ./backend/document-automation:/app/document-automation
+      - ./backend/shared:/app/shared
+
+  # Agent Analysis Service
+  agent-analysis:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.agent-analysis
+    ports:
+      - "8002:8002"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://admin:changeme@postgres:5432/realestate_ai
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/agent-analysis:/app/agent-analysis
+      - ./backend/shared:/app/shared
+
+  # Property Search Service
+  property-search:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.property-search
+    ports:
+      - "8003:8003"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://admin:changeme@postgres:5432/realestate_ai
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/property-search:/app/property-search
+      - ./backend/shared:/app/shared
+
+volumes:
+  postgres_data:
